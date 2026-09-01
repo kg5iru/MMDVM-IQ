@@ -6,9 +6,9 @@ USE_SOAPY ?= 1
 # To compile with a SoapySDR interface and access to MMDVM-Multi then use the following lines
 #
 CXX      ?= c++
-CXXFLAGS += -g -O3 -Wall -std=c++11 -fpermissive -MMD -MD -pthread -DARM_MATH_RPI -Wno-narrowing -Wno-strict-aliasing
+CXXFLAGS += -g -O3 -Wall -std=c++11 -fpermissive -MMD -pthread -DARM_MATH_RPI -Wno-narrowing -Wno-strict-aliasing
 LIBS     += -lpthread -lmosquitto
-LDFLAGS  += -g -L/usr/local/lib
+LDFLAGS  += -g
 
 ifeq ($(USE_SOAPY), 1)
 	CXXFLAGS+= -DUSE_SOAPY=1
@@ -16,9 +16,12 @@ ifeq ($(USE_SOAPY), 1)
 endif
 
 ifeq ($(shell uname -s),Darwin)
-	CFLAGS+= -I/opt/homebrew/include -Wno-c++11-narrowing
-	CXXFLAGS+= -I/opt/homebrew/include -Wno-c++11-narrowing
-	LDFLAGS+= -L/opt/homebrew/lib
+	HOMEBREW_PREFIX := $(shell brew --prefix 2>/dev/null)
+	ifneq ($(HOMEBREW_PREFIX),)
+		CPPFLAGS += -isystem $(HOMEBREW_PREFIX)/include
+		LDFLAGS  += -L$(HOMEBREW_PREFIX)/lib
+	endif
+	CXXFLAGS += -Wno-c++11-narrowing
 endif
 
 CXXSRCS = $(wildcard *.cpp)
@@ -31,7 +34,7 @@ MMDVM-IQ:	$(CXXOBJS)
 		$(CXX) $(CXXOBJS) $(LDFLAGS) $(LIBS) -o MMDVM-IQ
 
 %.o: %.cpp
-		$(CXX) $(CXXFLAGS) -c -o $@ $<
+		$(CXX) $(CPPFLAGS) $(CXXFLAGS) -c -o $@ $<
 -include $(CXXDEPS)
 
 MMDVM-IQ.o: GitVersion.h FORCE
