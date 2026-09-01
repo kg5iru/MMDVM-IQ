@@ -57,8 +57,9 @@ public:
   uint16_t getSpace() const;
 
   void setMode(MMDVM_STATE state);
+  void setRXInvert(bool invert);
 
-  void setSoapyDeviceInfo(const std::string& type, const std::string& uri, unsigned int rxGain, unsigned int txGain);
+  void setSoapyDeviceInfo(const std::string& type, const std::string& uri, unsigned int rxGain, int rxLNAGain, int rxPGAGain, unsigned int txGain);
   void setMultiModemAddress(std::string myAddress, unsigned short myPort, std::string modemAddress, unsigned short modemPort);
   
   uint8_t setFrequency(uint8_t power, uint32_t txFreq, uint32_t rxFreq, uint32_t pocsagFreq);
@@ -68,6 +69,7 @@ private:
   ISDRDevice*           m_sdrDevice;
   bool                  m_trace;
   bool                  m_started;
+  bool                  m_rxInvert;
 
 #if defined(USE_DCBLOCKER)
   arm_biquad_casd_df1_inst_q31 m_dcFilter;
@@ -104,6 +106,11 @@ private:
   q15_t                m_nxdnState[110U];         // NoTaps + BlockSize - 1, 82 + 20 - 1 plus some spare
   q15_t                m_nxdnISincState[60U];     // NoTaps + BlockSize - 1, 32 + 20 - 1 plus some spare
 #endif
+#endif
+
+#if defined(MODE_M17)
+  arm_fir_instance_q15 m_rrc05Filter;
+  q15_t                m_rrc05State[70U];         // NoTaps + BlockSize - 1, 42 + 20 - 1 plus some spare
 #endif
 
   float                m_power;

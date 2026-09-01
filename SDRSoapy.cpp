@@ -31,6 +31,7 @@
 
 #include <cstdio>
 #include <cassert>
+#include <exception>
 
 #if !defined(M_PI)
 #define M_PI    3.141592654
@@ -60,6 +61,8 @@ m_txFreq(0U),
 m_rxFreq(0U),
 m_pocsagFreq(0U),
 m_rxGain(50.0F),
+m_rxLNAGain(-1.0F),
+m_rxPGAGain(-1.0F),
 m_txGain(30.0F),
 m_soapyTXFreq(0.0),
 m_soapyRXFreq(0.0),
@@ -108,18 +111,30 @@ void CSDRSoapy::stop()
   m_delayedTXBuffer = nullptr;
 
   if (m_device != nullptr) {
-    assert(m_rxStream != nullptr);
-    assert(m_txStream != nullptr);
+    if (m_soapyInit)
+      deactivateStreams();
 
-    if (m_soapyInit) {
-      m_device->deactivateStream(m_rxStream, 0, 0);
-      m_device->deactivateStream(m_txStream, 0, 0);
+    if (m_rxStream != nullptr) {
+      try {
+        m_device->closeStream(m_rxStream);
+      } catch (const std::exception& e) {
+        LogError("Error closing SoapySDR RX stream: %s", e.what());
+      }
     }
 
-    m_device->closeStream(m_rxStream);
-    m_device->closeStream(m_txStream);
+    if (m_txStream != nullptr) {
+      try {
+        m_device->closeStream(m_txStream);
+      } catch (const std::exception& e) {
+        LogError("Error closing SoapySDR TX stream: %s", e.what());
+      }
+    }
 
-    SoapySDR::Device::unmake(m_device);
+    try {
+      SoapySDR::Device::unmake(m_device);
+    } catch (const std::exception& e) {
+      LogError("Error releasing SoapySDR device: %s", e.what());
+    }
   }
 
   m_rxStream = nullptr;
@@ -129,11 +144,44 @@ void CSDRSoapy::stop()
   m_soapyInit = false;
 }
 
-bool CSDRSoapy::writeTXBlock(const std::vector<std::complex<float>>& samples, int flags, long long timeNs)
+void CSDRSoapy::deactivateStreams()
 {
+  m_soapyInit = false;
+
+  if (m_device == nullptr)
+    return;
+
+  if (m_rxStream != nullptr) {
+    try {
+      const int ret = m_device->deactivateStream(m_rxStream);
+      if (ret != 0)
+        LogWarning("RX stream deactivation error: %d (%s)", ret, SoapySDR_errToStr(ret));
+    } catch (const std::exception& e) {
+      LogError("Error deactivating SoapySDR RX stream: %s", e.what());
+    }
+  }
+
+  if (m_txStream != nullptr) {
+    try {
+      const int ret = m_device->deactivateStream(m_txStream);
+      if (ret != 0)
+        LogWarning("TX stream deactivation error: %d (%s)", ret, SoapySDR_errToStr(ret));
+    } catch (const std::exception& e) {
+      LogError("Error deactivating SoapySDR TX stream: %s", e.what());
+    }
+  }
+}
+
+bool CSDRSoapy::writeTXBlock(const std::vector<std::complex<float>>& samples, int flags, long long timeNs, size_t sampleCount)
+{
+  if (sampleCount == 0U)
+    sampleCount = samples.size();
+
+  assert(sampleCount <= samples.size());
+
   size_t samplesWritten = 0U;
 
-  while (samplesWritten < samples.size()) {
+  while (samplesWritten < sampleCount) {
     void* buffs[1] = {
       const_cast<std::complex<float>*>(samples.data() + samplesWritten)
     };
@@ -148,11 +196,11 @@ bool CSDRSoapy::writeTXBlock(const std::vector<std::complex<float>>& samples, in
     }
 
     const int ret = m_device->writeStream(
-      m_txStream, buffs, samples.size() - samplesWritten, chunkFlags, chunkTimeNs);
+      m_txStream, buffs, sampleCount - samplesWritten, chunkFlags, chunkTimeNs);
 
     if (ret <= 0) {
       LogError("TX stream error after %zu/%zu samples: %d (%s)",
-               samplesWritten, samples.size(), ret, SoapySDR_errToStr(ret));
+               samplesWritten, sampleCount, ret, SoapySDR_errToStr(ret));
       return false;
     }
 
@@ -174,77 +222,89 @@ void CSDRSoapy::process()
   assert(m_rxStream != nullptr);
   assert(m_txStream != nullptr);
 
-  if (!m_soapyInit) {
-    m_device->activateStream(m_rxStream);
-    m_device->activateStream(m_txStream);
-
-    if (!m_timestamped) {
-      // Write initial zeros to transmit buffer to start streams
-      for (size_t i = 0; i < m_buffer.size(); i++)
-        m_buffer[i] = { 0.0F, 0.0F };
-
-      for (size_t i = 0; i < LATENCY_BLOCKS; i++) {
-        if (!writeTXBlock(m_buffer))
-          break;
+  try {
+    if (!m_soapyInit) {
+      int ret = m_device->activateStream(m_rxStream);
+      if (ret != 0) {
+        LogError("RX stream activation error: %d (%s)", ret, SoapySDR_errToStr(ret));
+        return;
       }
+
+      ret = m_device->activateStream(m_txStream);
+      if (ret != 0) {
+        LogError("TX stream activation error: %d (%s)", ret, SoapySDR_errToStr(ret));
+        deactivateStreams();
+        return;
+      }
+
+      if (!m_timestamped) {
+        // Write initial zeros to transmit buffer to start streams
+        for (size_t i = 0; i < m_buffer.size(); i++)
+          m_buffer[i] = { 0.0F, 0.0F };
+
+        for (size_t i = 0; i < LATENCY_BLOCKS; i++) {
+          if (!writeTXBlock(m_buffer)) {
+            deactivateStreams();
+            return;
+          }
+        }
+      }
+
+      m_soapyInit = true;
     }
 
-    m_soapyInit = true;
-  }
+    void *buffs[1] = {(void*)m_buffer.data()};
+    long long timeNs = 0LL;
 
-  void *buffs[1] = {(void*)m_buffer.data()};
-  long long timeNs = 0LL;
-
-  if (m_soapyInit) {
     int flags = 0;
     int ret = m_device->readStream(m_rxStream, buffs, m_buffer.size(), flags, timeNs);
     if (ret > 0) {
-      processIQBlock();
+      processIQBlock(static_cast<size_t>(ret));
+    } else if (ret == SOAPY_SDR_TIMEOUT || ret == 0) {
+      return;
     } else {
       LogError("RX stream error: %d (%s)", ret, SoapySDR_errToStr(ret));
-      m_soapyInit = false;
+      deactivateStreams();
+      return;
     }
-  }
 
-  if (m_soapyInit) {
-    int flags = 0;
+    flags = 0;
     if (m_timestamped) {
       timeNs += m_latencyNs;
       flags   = SOAPY_SDR_HAS_TIME;
     }
 
-    if (!writeTXBlock(m_buffer, flags, timeNs))
-      m_soapyInit = false;
-  }
+    if (m_tx && !writeTXBlock(m_buffer, flags, timeNs, static_cast<size_t>(ret))) {
+      deactivateStreams();
+      return;
+    }
 
-  if (!m_soapyInit) {
-    m_device->deactivateStream(m_rxStream);
-    m_device->deactivateStream(m_txStream);
-    return;
-  }
+    // Switch off the transmitter if needed
+    if (!m_txBuffer.hasData() && m_tx) {
+      m_tx = false;
+      LogMessage("TX OFF");
 
-  // Switch off the transmitter if needed
-  if (!m_txBuffer.hasData() && m_tx) {
-    m_tx = false;
-    LogMessage("TX OFF");
+      if (m_soapyDeviceType.compare("libresdr") == 0 ||
+          m_soapyDeviceType.compare("plutosdr") == 0 || m_soapyDeviceType.compare("pluto") == 0 ||
+          m_soapyDeviceType.compare("limesdr") == 0  || m_soapyDeviceType.compare("lime") == 0  ||
+          m_soapyDeviceType.compare("limemini") == 0 || m_soapyDeviceType.compare("lime-mini") == 0 ||
+          m_soapyDeviceType.compare("usrp") == 0 || m_soapyDeviceType.compare("limepsb") == 0)
+        m_device->setGain(SOAPY_SDR_TX, TX_CHANNEL, 1.0);
+      else
+        m_device->setAntenna(SOAPY_SDR_TX, TX_CHANNEL, "NONE");
 
-    if (m_soapyDeviceType.compare("libresdr") == 0 ||
-        m_soapyDeviceType.compare("plutosdr") == 0 || m_soapyDeviceType.compare("pluto") == 0 ||
-        m_soapyDeviceType.compare("limesdr") == 0  || m_soapyDeviceType.compare("lime") == 0  ||
-        m_soapyDeviceType.compare("limemini") == 0 || m_soapyDeviceType.compare("lime-mini") == 0 ||
-        m_soapyDeviceType.compare("usrp") == 0 || m_soapyDeviceType.compare("limepsb") == 0)
-      m_device->setGain(SOAPY_SDR_TX, TX_CHANNEL, 1.0);
-    else
-      m_device->setAntenna(SOAPY_SDR_TX, TX_CHANNEL, "NONE");
-
-    // Return to the main transmit frequency
-    setTXFrequency(false);
+      // Return to the main transmit frequency
+      setTXFrequency(false);
+    }
+  } catch (const std::exception& e) {
+    LogError("SoapySDR stream error: %s", e.what());
+    deactivateStreams();
   }
 
   // IO.cpp will call the getRXSamples()
 }
 
-void CSDRSoapy::processIQBlock()
+void CSDRSoapy::processIQBlock(size_t sampleCount)
 {
   assert(m_fdudc != nullptr);
   assert(m_delayedTXBuffer != nullptr);
@@ -257,7 +317,7 @@ void CSDRSoapy::processIQBlock()
 
   // Insert a channel filter here
 
-  m_fdudc->process(m_buffer, [this](std::complex<float> rxIQSample) {
+  m_fdudc->process(m_buffer, sampleCount, [this](std::complex<float> rxIQSample) {
     std::complex<float> txIQSample = {0.0F, 0.0F};
     TXSample txSample = {0, MARK_NONE};
 
@@ -397,6 +457,7 @@ uint8_t CSDRSoapy::setParameters()
   unsigned int resampDen = 25U;
   size_t blockSize = 512U;
   size_t iqHWDelay = 10;
+  size_t latencyBlocks = LATENCY_BLOCKS;
   float cutoff = 0.5F;
 
   const unsigned int resampLen = 11U;
@@ -509,6 +570,60 @@ uint8_t CSDRSoapy::setParameters()
     m_timestamped = true;
 
     LogMessage("Using Ettus USRP driver args %s", m_soapyDeviceURI.empty() ? "(default)" : m_soapyDeviceURI.c_str());
+  } else if (m_soapyDeviceType.compare("remote") == 0) {
+    // Remote SXceiver (SX1255) running 150k SPS
+    resampNum = 4U;
+    resampDen = 25U;
+    blockSize = 512U;
+    iqHWDelay = 10U;
+    latencyBlocks = 30U;
+    cutoff = 0.5F;
+
+    if (m_soapyDeviceURI.empty()) {
+      LogError("A SoapyRemote address is required");
+      return 4U;
+    }
+
+    devArgs["driver"] = "remote";
+
+    if (m_soapyDeviceURI.find('=') == std::string::npos) {
+      devArgs["remote"] = m_soapyDeviceURI;
+    } else {
+      const SoapySDR::Kwargs uriArgs = SoapySDR::KwargsFromString(m_soapyDeviceURI);
+      devArgs.insert(uriArgs.begin(), uriArgs.end());
+    }
+
+    if (devArgs.find("remote:driver") == devArgs.end())
+      devArgs["remote:driver"] = "sx";
+
+    if (devArgs.find("remote:timeout") == devArgs.end())
+      devArgs["remote:timeout"] = "30000000";
+
+    const char* streamArgNames[] = {
+      "remote:format",
+      "remote:scale",
+      "remote:mtu",
+      "remote:window",
+      "remote:priority",
+      "remote:prot"
+    };
+
+    for (const char* name : streamArgNames) {
+      const auto it = devArgs.find(name);
+      if (it != devArgs.end()) {
+        rxArgs[name] = it->second;
+        txArgs[name] = it->second;
+      }
+    }
+
+    if (rxArgs.find("remote:window") == rxArgs.end()) {
+      rxArgs["remote:window"] = "1048576";
+      txArgs["remote:window"] = "1048576";
+    }
+
+    m_timestamped = true;
+
+    LogMessage("Using remote SX1255 driver args %s", m_soapyDeviceURI.c_str());
   } else if (m_soapyDeviceType.compare("mucell") == 0) {
     // mucell(sx1255) running 150k SPS
     resampNum = 4U;
@@ -539,13 +654,13 @@ uint8_t CSDRSoapy::setParameters()
 
   m_buffer.resize(blockSize);
 
-  size_t latencySamples = (blockSize * LATENCY_BLOCKS + iqHWDelay) * resampNum / resampDen + resampLen;
+  size_t latencySamples = (blockSize * latencyBlocks + iqHWDelay) * resampNum / resampDen + resampLen;
 
   m_delayedTXBuffer = new CDelayBuffer<TXSample>(latencySamples, {0, 0U});
 
   const double samplerate = 24000.0 * double(resampDen) / double(resampNum);
 
-  m_latencyNs = (long long)std::round(1e9 / samplerate * (double)(blockSize * LATENCY_BLOCKS));
+  m_latencyNs = (long long)std::round(1e9 / samplerate * (double)(blockSize * latencyBlocks));
 
   m_fdudc = new CFDUDC(resampNum, resampDen, rxIfNum, rxIfDen, txIfNum, txIfDen, resampLen, cutoff);
 
@@ -610,7 +725,17 @@ uint8_t CSDRSoapy::setParameters()
       m_device->setAntenna(SOAPY_SDR_RX, RX_CHANNEL, "RX");
       m_device->setAntenna(SOAPY_SDR_TX, TX_CHANNEL, "NONE");
 
-      m_device->setGain(SOAPY_SDR_RX, RX_CHANNEL, m_rxGain);
+      const bool hasSXGains = m_rxLNAGain >= 0.0F && m_rxPGAGain >= 0.0F &&
+        (m_soapyDeviceType.compare("sx") == 0 || m_soapyDeviceType.compare("remote") == 0 ||
+         m_soapyDeviceType.compare("mucell") == 0);
+      if (hasSXGains) {
+        m_device->setGain(SOAPY_SDR_RX, RX_CHANNEL, "LNA", m_rxLNAGain);
+        m_device->setGain(SOAPY_SDR_RX, RX_CHANNEL, "PGA", m_rxPGAGain);
+        LogMessage("  RX LNA Gain:      %.0f dB", m_device->getGain(SOAPY_SDR_RX, RX_CHANNEL, "LNA"));
+        LogMessage("  RX PGA Gain:      %.0f dB", m_device->getGain(SOAPY_SDR_RX, RX_CHANNEL, "PGA"));
+      } else {
+        m_device->setGain(SOAPY_SDR_RX, RX_CHANNEL, m_rxGain);
+      }
       m_device->setGain(SOAPY_SDR_TX, TX_CHANNEL, m_txGain);
     }
 
@@ -626,20 +751,23 @@ uint8_t CSDRSoapy::setParameters()
     m_soapyInit = false;
 
     LogMessage("SoapySDR device setup done");
-  } catch (std::runtime_error &e) {
+  } catch (const std::exception& e) {
     LogError("Error setting up SoapySDR device: %s", e.what());
+    stop();
     return 4U;
   }
 
   return 0U;
 }
 
-void CSDRSoapy::setDeviceInfo(const std::string& type, const std::string& uri, unsigned int rxGain, unsigned int txGain)
+void CSDRSoapy::setDeviceInfo(const std::string& type, const std::string& uri, unsigned int rxGain, int rxLNAGain, int rxPGAGain, unsigned int txGain)
 {
   m_soapyDeviceType = type;
   m_soapyDeviceURI  = uri;
 
   m_rxGain = float(rxGain);
+  m_rxLNAGain = float(rxLNAGain);
+  m_rxPGAGain = float(rxPGAGain);
   m_txGain = float(txGain);
 }
 

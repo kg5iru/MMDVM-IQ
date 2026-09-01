@@ -69,6 +69,14 @@ const uint16_t NXDN_ISINC_FILTER_LEN = 32U;
 #endif
 #endif
 
+#if defined(MODE_M17)
+// Generated using rcosdesign(0.5, 8, 5, 'sqrt') in MATLAB
+static q15_t RRC_0_5_FILTER[] = {-147, -88, 72, 220, 223, 46, -197, -285, -79, 334, 623, 390, -498, -1691, -2363, -1556, 1284, 5872, 11033,
+                                 15109, 16656, 15109, 11033, 5872, 1284, -1556, -2363, -1691, -498, 390, 623, 334, -79, -285, -197, 46, 223,
+                                 220, 72, -88, -147, 0};
+const uint16_t RRC_0_5_FILTER_LEN = 42U;
+#endif
+
 #if defined(MODE_DSTAR)
 // Generated using gaussfir(0.5, 4, 5) in MATLAB
 static q15_t   GAUSSIAN_0_5_FILTER[] = {8, 104, 760, 3158, 7421, 9866, 7421, 3158, 760, 104, 8, 0};
@@ -89,6 +97,7 @@ const size_t LATENCY_BLOCKS = 3;
 const int32_t FM_DEVIATION = 550000;
 
 // To allow for fine tuning of the deviation levels
+const q15_t LEVEL_50PC          =  128 * 128;
 const q15_t LEVEL_50PC_INVERTED = -128 * 128;
 const q15_t LEVEL_40PC_INVERTED = -102 * 128;
 const q15_t LEVEL_30PC_INVERTED = -77  * 128;
@@ -102,6 +111,7 @@ CIO::CIO() :
 m_sdrDevice(nullptr),
 m_trace(false),
 m_started(false),
+m_rxInvert(false),
 #if defined(USE_DCBLOCKER)
 m_dcFilter(),
 m_dcState(),
@@ -132,6 +142,10 @@ m_nxdnISincFilter(),
 m_nxdnState(),
 m_nxdnISincState(),
 #endif
+#endif
+#if defined(MODE_M17)
+m_rrc05Filter(),
+m_rrc05State(),
 #endif
 m_power(0.0F),
 m_txFreq(0U),
@@ -195,6 +209,13 @@ m_txGain(30.0F)
   m_nxdnISincFilter.pCoeffs = NXDN_ISINC_FILTER;
 #endif
 #endif
+
+#if defined(MODE_M17)
+  ::memset(m_rrc05State, 0x00U, 70U * sizeof(q15_t));
+  m_rrc05Filter.numTaps = RRC_0_5_FILTER_LEN;
+  m_rrc05Filter.pState  = m_rrc05State;
+  m_rrc05Filter.pCoeffs = RRC_0_5_FILTER;
+#endif
 }
 
 CIO::~CIO()
@@ -242,8 +263,9 @@ void CIO::process(bool networkData)
   uint16_t rssi[RX_BLOCK_SIZE];
 
   while (m_sdrDevice->read(m_modemState, samples, rssi, control) == RX_BLOCK_SIZE) {
+    const q15_t rxLevel = m_rxInvert ? LEVEL_50PC_INVERTED : LEVEL_50PC;
     for (uint16_t i = 0U; i < RX_BLOCK_SIZE; i++) {
-      q31_t res2 = samples[i] * LEVEL_50PC_INVERTED;
+      q31_t res2 = samples[i] * rxLevel;
       samples[i] = q15_t(__SSAT((res2 >> 15), 16));
     }
 
@@ -334,6 +356,18 @@ void CIO::process(bool networkData)
             ::arm_fir_fast_q15(&m_rrc02Filter2, samples, YSFVals, RX_BLOCK_SIZE);
 #endif
             ysfRX.samples(YSFVals, rssi, RX_BLOCK_SIZE);
+        }
+#endif
+
+#if defined(MODE_M17)
+        if (m_m17Enable) {
+            q15_t M17Vals[RX_BLOCK_SIZE];
+#if defined(USE_DCBLOCKER)
+            ::arm_fir_fast_q15(&m_rrc05Filter, dcSamples, M17Vals, RX_BLOCK_SIZE);
+#else
+            ::arm_fir_fast_q15(&m_rrc05Filter, samples, M17Vals, RX_BLOCK_SIZE);
+#endif
+            m17RX.samples(M17Vals, rssi, RX_BLOCK_SIZE);
         }
 #endif
 
@@ -433,6 +467,20 @@ void CIO::process(bool networkData)
     }
 #endif
 
+#if defined(MODE_M17)
+    else if (m_modemState == MMDVM_STATE::M17) {
+      if (m_m17Enable) {
+        q15_t M17Vals[RX_BLOCK_SIZE];
+#if defined(USE_DCBLOCKER)
+        ::arm_fir_fast_q15(&m_rrc05Filter, dcSamples, M17Vals, RX_BLOCK_SIZE);
+#else
+        ::arm_fir_fast_q15(&m_rrc05Filter, samples, M17Vals, RX_BLOCK_SIZE);
+#endif
+        m17RX.samples(M17Vals, rssi, RX_BLOCK_SIZE);
+      }
+    }
+#endif
+
 #if defined(MODE_FM)
     else if (m_modemState == MMDVM_STATE::FM) {
 #if defined(USE_DCBLOCKER)
@@ -467,22 +515,28 @@ void CIO::setMode(MMDVM_STATE state)
   m_modemState = state;
 }
 
+void CIO::setRXInvert(bool invert)
+{
+  m_rxInvert = invert;
+  LogMessage("RX inversion is %s", invert ? "enabled" : "disabled");
+}
+
 uint8_t CIO::setParameters()
 {
   return m_sdrDevice ? m_sdrDevice->setParameters() : 0;
 }
 
 #if defined(USE_SOAPY)
-void CIO::setSoapyDeviceInfo(const std::string& type, const std::string& uri, unsigned int rxGain, unsigned int txGain)
+void CIO::setSoapyDeviceInfo(const std::string& type, const std::string& uri, unsigned int rxGain, int rxLNAGain, int rxPGAGain, unsigned int txGain)
 {
   CSDRSoapy* soapy = new CSDRSoapy;
-  soapy->setDeviceInfo(type, uri, rxGain, txGain);
+  soapy->setDeviceInfo(type, uri, rxGain, rxLNAGain, rxPGAGain, txGain);
 
   delete m_sdrDevice;
   m_sdrDevice = soapy;
 }
 #else
-void CIO::setSoapyDeviceInfo(const std::string& type, const std::string& uri, unsigned int rxGain, unsigned int txGain)
+void CIO::setSoapyDeviceInfo(const std::string& type, const std::string& uri, unsigned int rxGain, int rxLNAGain, int rxPGAGain, unsigned int txGain)
 {
     ::LogFatal("The SoapySDR interface isn't supported in this build");
 }

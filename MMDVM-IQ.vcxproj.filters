@@ -176,6 +176,15 @@
     <ClInclude Include="SDRSoapy.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="M17Defines.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="M17RX.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="M17TX.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="CWIdTX.cpp">
@@ -299,6 +308,12 @@
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="SDRSoapy.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="M17RX.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="M17TX.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
   </ItemGroup>

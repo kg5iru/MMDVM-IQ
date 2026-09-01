@@ -52,7 +52,7 @@ public:
 
   uint16_t getSpace() const;
 
-  void setDeviceInfo(const std::string& type, const std::string& uri, unsigned int rxGain, unsigned int txGain);
+  void setDeviceInfo(const std::string& type, const std::string& uri, unsigned int rxGain, int rxLNAGain, int rxPGAGain, unsigned int txGain);
   
   uint8_t setFrequency(uint8_t power, uint32_t txFreq, uint32_t rxFreq, uint32_t pocsagFreq);
   uint8_t setParameters();
@@ -70,6 +70,8 @@ private:
   uint32_t             m_rxFreq;
   uint32_t             m_pocsagFreq;
   float                m_rxGain;
+  float                m_rxLNAGain;
+  float                m_rxPGAGain;
   float                m_txGain;
 
   // Frequencies as used by SoapySDR
@@ -99,8 +101,9 @@ private:
 
   bool                 m_pocsag;
 
-  void processIQBlock();
-  bool writeTXBlock(const std::vector<std::complex<float>>& samples, int flags = 0, long long timeNs = 0LL);
+  void processIQBlock(size_t sampleCount);
+  void deactivateStreams();
+  bool writeTXBlock(const std::vector<std::complex<float>>& samples, int flags = 0, long long timeNs = 0LL, size_t sampleCount = 0U);
   void setTXFrequency(bool pocsag);
 };
 
