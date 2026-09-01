@@ -19,3 +19,20 @@ GitVersion.h
 CMSIS_4
 MMDVM-IQ
 
+
+.DS_Store
+
+# Local configuration, credentials, and backup artifacts
+*.local.ini
+*.private.ini
+*.orig
+.env
+.env.*
+!.env.example
+secrets/
+credentials/
+*.key
+*.pem
+*.p12
+*.pfx
+id_*
