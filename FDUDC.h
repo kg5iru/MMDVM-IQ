@@ -34,6 +34,7 @@ public:
 
     void process(
         std::vector<std::complex<float>> &buffer,
+        size_t sampleCount,
         std::function<std::complex<float>(std::complex<float>)> process_sample);
 private:
     // Numerator of sample rate ratio

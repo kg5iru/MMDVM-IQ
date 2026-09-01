@@ -59,6 +59,8 @@ m_modemTrace(false),
 m_soapyType("sx"),
 m_soapyURI(),
 m_soapyRXGain(0U),
+m_soapyRXLNAGain(-1),
+m_soapyRXPGAGain(-1),
 m_soapyTXGain(0U),
 m_multiModemAddress("127.0.0.1"),
 m_multiModemPort(48200),
@@ -178,6 +180,10 @@ bool CConf::read()
 				m_soapyURI = value;
 			else if (::strcmp(key, "RxGain") == 0)
 				m_soapyRXGain = (unsigned int)::atoi(value);
+			else if (::strcmp(key, "RxLNAGain") == 0)
+				m_soapyRXLNAGain = ::atoi(value);
+			else if (::strcmp(key, "RxPGAGain") == 0)
+				m_soapyRXPGAGain = ::atoi(value);
 			else if (::strcmp(key, "TxGain") == 0)
 				m_soapyTXGain = (unsigned int)::atoi(value);
 		} else if (section == SECTION::MULTI) {
@@ -295,6 +301,16 @@ std::string CConf::getSoapyURI() const
 unsigned int CConf::getSoapyRXGain() const
 {
 	return m_soapyRXGain;
+}
+
+int CConf::getSoapyRXLNAGain() const
+{
+	return m_soapyRXLNAGain;
+}
+
+int CConf::getSoapyRXPGAGain() const
+{
+	return m_soapyRXPGAGain;
 }
 
 unsigned int CConf::getSoapyTXGain() const

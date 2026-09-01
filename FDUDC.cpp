@@ -100,14 +100,18 @@ CFDUDC::~CFDUDC()
 
 void CFDUDC::process(
     std::vector<std::complex<float>> &buffer,
+    size_t sampleCount,
     std::function<std::complex<float>(std::complex<float>)> process_sample
 )
 {
+    assert(sampleCount <= buffer.size());
+
     const size_t branchlen = m_in.size() / 2;
     // Scaling needed so that DUC has unity gain in passband
     const float duc_scaling = (float)m_resampDen / (float)m_resampNum;
 
-    for (auto &sample : buffer) {
+    for (size_t sampleIndex = 0U; sampleIndex < sampleCount; sampleIndex++) {
+        auto &sample = buffer[sampleIndex];
         m_in[m_i] = m_in[m_i + branchlen] = sample * m_ddc_sine[m_ddc_i];
         if (++m_ddc_i >= m_ddc_sine.size())
             m_ddc_i = 0;
