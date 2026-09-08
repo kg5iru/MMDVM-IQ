@@ -62,6 +62,14 @@ public:
 	std::string  getSoapyURI() const;
 	unsigned int getSoapyRXGain() const;
 	unsigned int getSoapyTXGain() const;
+	bool         hasSoapyRXLNAGain() const;
+	bool         hasSoapyRXPGAGain() const;
+	bool         hasSoapyTXDACGain() const;
+	bool         hasSoapyTXMixerGain() const;
+	int          getSoapyRXLNAGain() const;
+	int          getSoapyRXPGAGain() const;
+	int          getSoapyTXDACGain() const;
+	int          getSoapyTXMixerGain() const;
 
 	// The MMDVM-Multi section
 	std::string    getMultiModemAddress() const;
@@ -98,6 +106,14 @@ private:
 	std::string  m_soapyURI;
 	unsigned int m_soapyRXGain;
 	unsigned int m_soapyTXGain;
+	bool         m_soapyRXLNAGainSet;
+	bool         m_soapyRXPGAGainSet;
+	bool         m_soapyTXDACGainSet;
+	bool         m_soapyTXMixerGainSet;
+	int          m_soapyRXLNAGain;
+	int          m_soapyRXPGAGain;
+	int          m_soapyTXDACGain;
+	int          m_soapyTXMixerGain;
 
 	std::string    m_multiModemAddress;
 	unsigned short m_multiModemPort;

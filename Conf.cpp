@@ -60,6 +60,14 @@ m_soapyType("sx"),
 m_soapyURI(),
 m_soapyRXGain(0U),
 m_soapyTXGain(0U),
+m_soapyRXLNAGainSet(false),
+m_soapyRXPGAGainSet(false),
+m_soapyTXDACGainSet(false),
+m_soapyTXMixerGainSet(false),
+m_soapyRXLNAGain(0),
+m_soapyRXPGAGain(0),
+m_soapyTXDACGain(0),
+m_soapyTXMixerGain(0),
 m_multiModemAddress("127.0.0.1"),
 m_multiModemPort(48200),
 m_multiLocalAddress("127.0.0.1"),
@@ -180,6 +188,19 @@ bool CConf::read()
 				m_soapyRXGain = (unsigned int)::atoi(value);
 			else if (::strcmp(key, "TxGain") == 0)
 				m_soapyTXGain = (unsigned int)::atoi(value);
+			else if (::strcmp(key, "RxLNAGain") == 0) {
+				m_soapyRXLNAGain = ::atoi(value);
+				m_soapyRXLNAGainSet = true;
+			} else if (::strcmp(key, "RxPGAGain") == 0) {
+				m_soapyRXPGAGain = ::atoi(value);
+				m_soapyRXPGAGainSet = true;
+			} else if (::strcmp(key, "TxDACGain") == 0) {
+				m_soapyTXDACGain = ::atoi(value);
+				m_soapyTXDACGainSet = true;
+			} else if (::strcmp(key, "TxMixerGain") == 0) {
+				m_soapyTXMixerGain = ::atoi(value);
+				m_soapyTXMixerGainSet = true;
+			}
 		} else if (section == SECTION::MULTI) {
 			if (::strcmp(key, "ModemAddress") == 0)
 				m_multiModemAddress = value;
@@ -300,6 +321,46 @@ unsigned int CConf::getSoapyRXGain() const
 unsigned int CConf::getSoapyTXGain() const
 {
 	return m_soapyTXGain;
+}
+
+bool CConf::hasSoapyRXLNAGain() const
+{
+	return m_soapyRXLNAGainSet;
+}
+
+bool CConf::hasSoapyRXPGAGain() const
+{
+	return m_soapyRXPGAGainSet;
+}
+
+bool CConf::hasSoapyTXDACGain() const
+{
+	return m_soapyTXDACGainSet;
+}
+
+bool CConf::hasSoapyTXMixerGain() const
+{
+	return m_soapyTXMixerGainSet;
+}
+
+int CConf::getSoapyRXLNAGain() const
+{
+	return m_soapyRXLNAGain;
+}
+
+int CConf::getSoapyRXPGAGain() const
+{
+	return m_soapyRXPGAGain;
+}
+
+int CConf::getSoapyTXDACGain() const
+{
+	return m_soapyTXDACGain;
+}
+
+int CConf::getSoapyTXMixerGain() const
+{
+	return m_soapyTXMixerGain;
 }
 
 std::string CConf::getMultiModemAddress() const

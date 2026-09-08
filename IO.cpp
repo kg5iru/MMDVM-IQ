@@ -473,16 +473,18 @@ uint8_t CIO::setParameters()
 }
 
 #if defined(USE_SOAPY)
-void CIO::setSoapyDeviceInfo(const std::string& type, const std::string& uri, unsigned int rxGain, unsigned int txGain)
+void CIO::setSoapyDeviceInfo(const std::string& type, const std::string& uri, unsigned int rxGain, unsigned int txGain,
+                             const SX1255StageGains& sx1255StageGains)
 {
   CSDRSoapy* soapy = new CSDRSoapy;
-  soapy->setDeviceInfo(type, uri, rxGain, txGain);
+  soapy->setDeviceInfo(type, uri, rxGain, txGain, sx1255StageGains);
 
   delete m_sdrDevice;
   m_sdrDevice = soapy;
 }
 #else
-void CIO::setSoapyDeviceInfo(const std::string& type, const std::string& uri, unsigned int rxGain, unsigned int txGain)
+void CIO::setSoapyDeviceInfo(const std::string& type, const std::string& uri, unsigned int rxGain, unsigned int txGain,
+                             const SX1255StageGains& sx1255StageGains)
 {
     ::LogFatal("The SoapySDR interface isn't supported in this build");
 }

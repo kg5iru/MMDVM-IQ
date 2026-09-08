@@ -266,7 +266,53 @@ int CMMDVMIQ::run()
 
     std::string driver = conf.getModemDriver();
     if (driver == "Soapy") {
-        io.setSoapyDeviceInfo(conf.getSoapyType(), conf.getSoapyURI(), conf.getSoapyRXGain(), conf.getSoapyTXGain());
+        const std::string type = conf.getSoapyType();
+        SX1255StageGains sx1255StageGains = {false, false, 0.0F, 0.0F, 0.0F, 0.0F};
+
+        const bool anyRXStage = conf.hasSoapyRXLNAGain() || conf.hasSoapyRXPGAGain();
+        const bool allRXStages = conf.hasSoapyRXLNAGain() && conf.hasSoapyRXPGAGain();
+        const bool anyTXStage = conf.hasSoapyTXDACGain() || conf.hasSoapyTXMixerGain();
+        const bool allTXStages = conf.hasSoapyTXDACGain() && conf.hasSoapyTXMixerGain();
+
+        if (type == "sx") {
+            if (anyRXStage && !allRXStages) {
+                LogError("RxLNAGain and RxPGAGain must be specified together for Type=sx");
+                return 1;
+            }
+            if (anyTXStage && !allTXStages) {
+                LogError("TxDACGain and TxMixerGain must be specified together for Type=sx");
+                return 1;
+            }
+
+            if (allRXStages) {
+                const int lna = conf.getSoapyRXLNAGain();
+                const int pga = conf.getSoapyRXPGAGain();
+                if (lna < 0 || lna > 48 || pga < 0 || pga > 30) {
+                    LogError("SX1255 RX gain range is LNA 0..48 dB and PGA 0..30 dB");
+                    return 1;
+                }
+                sx1255StageGains.useRX = true;
+                sx1255StageGains.rxLNA = float(lna);
+                sx1255StageGains.rxPGA = float(pga);
+            }
+
+            if (allTXStages) {
+                const int dac = conf.getSoapyTXDACGain();
+                const int mixer = conf.getSoapyTXMixerGain();
+                if (dac < 0 || dac > 9 || mixer < 0 || mixer > 30) {
+                    LogError("SX1255 TX gain range is DAC 0..9 dB and MIXER 0..30 dB");
+                    return 1;
+                }
+                sx1255StageGains.useTX = true;
+                sx1255StageGains.txDAC = float(dac);
+                sx1255StageGains.txMixer = float(mixer);
+            }
+        } else if (anyRXStage || anyTXStage) {
+            LogWarning("SX1255 named gain settings are ignored unless Type=sx");
+        }
+
+        io.setSoapyDeviceInfo(type, conf.getSoapyURI(), conf.getSoapyRXGain(), conf.getSoapyTXGain(),
+                              sx1255StageGains);
     } else if (driver == "Multi") {
         io.setMultiModemAddress(conf.getMultiLocalAddress(), conf.getMultiLocalPort(), conf.getMultiModemAddress(), conf.getMultiModemPort());
     } else {

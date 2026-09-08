@@ -39,6 +39,15 @@ struct RXSample {
   volatile uint8_t  m_control;
 };
 
+struct SX1255StageGains {
+  bool  useRX;
+  bool  useTX;
+  float rxLNA;
+  float rxPGA;
+  float txDAC;
+  float txMixer;
+};
+
 class CIO {
 public:
   CIO();
@@ -58,7 +67,8 @@ public:
 
   void setMode(MMDVM_STATE state);
 
-  void setSoapyDeviceInfo(const std::string& type, const std::string& uri, unsigned int rxGain, unsigned int txGain);
+  void setSoapyDeviceInfo(const std::string& type, const std::string& uri, unsigned int rxGain, unsigned int txGain,
+                          const SX1255StageGains& sx1255StageGains);
   void setMultiModemAddress(std::string myAddress, unsigned short myPort, std::string modemAddress, unsigned short modemPort);
   
   uint8_t setFrequency(uint8_t power, uint32_t txFreq, uint32_t rxFreq, uint32_t pocsagFreq);

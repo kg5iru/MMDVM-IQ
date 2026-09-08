@@ -52,7 +52,8 @@ public:
 
   uint16_t getSpace() const;
 
-  void setDeviceInfo(const std::string& type, const std::string& uri, unsigned int rxGain, unsigned int txGain);
+  void setDeviceInfo(const std::string& type, const std::string& uri, unsigned int rxGain, unsigned int txGain,
+                     const SX1255StageGains& sx1255StageGains);
   
   uint8_t setFrequency(uint8_t power, uint32_t txFreq, uint32_t rxFreq, uint32_t pocsagFreq);
   uint8_t setParameters();
@@ -71,6 +72,7 @@ private:
   uint32_t             m_pocsagFreq;
   float                m_rxGain;
   float                m_txGain;
+  SX1255StageGains     m_sx1255StageGains;
 
   // Frequencies as used by SoapySDR
   double               m_soapyTXFreq;

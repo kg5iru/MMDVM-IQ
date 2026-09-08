@@ -61,6 +61,7 @@ m_rxFreq(0U),
 m_pocsagFreq(0U),
 m_rxGain(50.0F),
 m_txGain(30.0F),
+m_sx1255StageGains({false, false, 0.0F, 0.0F, 0.0F, 0.0F}),
 m_soapyTXFreq(0.0),
 m_soapyRXFreq(0.0),
 m_soapyPocsagFreq(0.0),
@@ -610,8 +611,27 @@ uint8_t CSDRSoapy::setParameters()
       m_device->setAntenna(SOAPY_SDR_RX, RX_CHANNEL, "RX");
       m_device->setAntenna(SOAPY_SDR_TX, TX_CHANNEL, "NONE");
 
-      m_device->setGain(SOAPY_SDR_RX, RX_CHANNEL, m_rxGain);
-      m_device->setGain(SOAPY_SDR_TX, TX_CHANNEL, m_txGain);
+      if (m_soapyDeviceType.compare("sx") == 0 && m_sx1255StageGains.useRX) {
+        m_device->setGain(SOAPY_SDR_RX, RX_CHANNEL, "LNA", m_sx1255StageGains.rxLNA);
+        m_device->setGain(SOAPY_SDR_RX, RX_CHANNEL, "PGA", m_sx1255StageGains.rxPGA);
+        LogMessage("SX1255 RX gains requested LNA %.1f dB, PGA %.1f dB; applied LNA %.1f dB, PGA %.1f dB",
+                   m_sx1255StageGains.rxLNA, m_sx1255StageGains.rxPGA,
+                   m_device->getGain(SOAPY_SDR_RX, RX_CHANNEL, "LNA"),
+                   m_device->getGain(SOAPY_SDR_RX, RX_CHANNEL, "PGA"));
+      } else {
+        m_device->setGain(SOAPY_SDR_RX, RX_CHANNEL, m_rxGain);
+      }
+
+      if (m_soapyDeviceType.compare("sx") == 0 && m_sx1255StageGains.useTX) {
+        m_device->setGain(SOAPY_SDR_TX, TX_CHANNEL, "DAC", m_sx1255StageGains.txDAC);
+        m_device->setGain(SOAPY_SDR_TX, TX_CHANNEL, "MIXER", m_sx1255StageGains.txMixer);
+        LogMessage("SX1255 TX gains requested DAC %.1f dB, MIXER %.1f dB; applied DAC %.1f dB, MIXER %.1f dB",
+                   m_sx1255StageGains.txDAC, m_sx1255StageGains.txMixer,
+                   m_device->getGain(SOAPY_SDR_TX, TX_CHANNEL, "DAC"),
+                   m_device->getGain(SOAPY_SDR_TX, TX_CHANNEL, "MIXER"));
+      } else {
+        m_device->setGain(SOAPY_SDR_TX, TX_CHANNEL, m_txGain);
+      }
     }
 
     m_rxStream = m_device->setupStream(SOAPY_SDR_RX, "CF32", {RX_CHANNEL}, rxArgs);
@@ -634,13 +654,15 @@ uint8_t CSDRSoapy::setParameters()
   return 0U;
 }
 
-void CSDRSoapy::setDeviceInfo(const std::string& type, const std::string& uri, unsigned int rxGain, unsigned int txGain)
+void CSDRSoapy::setDeviceInfo(const std::string& type, const std::string& uri, unsigned int rxGain, unsigned int txGain,
+                              const SX1255StageGains& sx1255StageGains)
 {
   m_soapyDeviceType = type;
   m_soapyDeviceURI  = uri;
 
   m_rxGain = float(rxGain);
   m_txGain = float(txGain);
+  m_sx1255StageGains = sx1255StageGains;
 }
 
 uint8_t CSDRSoapy::setFrequency(uint8_t power, uint32_t txFreq, uint32_t rxFreq, uint32_t pocsagFreq)
